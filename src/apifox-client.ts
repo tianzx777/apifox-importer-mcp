@@ -53,6 +53,33 @@ export interface ExportResult {
   data: object;
 }
 
+export interface ExportOptions {
+  scope?: ExportScope;
+  options?: {
+    includeApifoxExtensionProperties?: boolean;
+    addFoldersToTags?: boolean;
+  };
+  oasVersion?: "2.0" | "3.0" | "3.1";
+  exportFormat?: "JSON" | "YAML";
+  branchId?: number;
+  moduleId?: number;
+}
+
+export type ExportScope =
+  | { type: "ALL"; excludedByTags?: string[] }
+  | { type: "SELECTED_ENDPOINTS"; selectedEndpointIds: number[]; excludedByTags?: string[] }
+  | { type: "SELECTED_TAGS"; selectedTags: string[]; excludedByTags?: string[] }
+  | { type: "SELECTED_FOLDERS"; selectedFolderIds: number[]; excludedByTags?: string[] };
+
+export interface OpenAPIDocument {
+  openapi: string;
+  info: { title: string; description?: string; version: string };
+  tags?: Array<{ name: string }>;
+  paths: Record<string, Record<string, { summary?: string; description?: string; tags?: string[]; deprecated?: boolean }>>;
+  components?: object;
+  servers?: Array<{ url: string }>;
+}
+
 export class ApifoxClient {
   private accessToken: string;
 
@@ -102,11 +129,17 @@ export class ApifoxClient {
    */
   async exportOpenAPI(
     projectId: string,
-    scope?: { type: "ALL" | "SELECTED_ENDPOINTS"; selectedEndpointIds?: number[] }
-  ): Promise<ExportResult> {
+    exportOptions?: ExportOptions
+  ): Promise<OpenAPIDocument> {
     const url = `${APIFOX_BASE_URL}/v1/projects/${projectId}/export-openapi`;
 
-    const body = scope ?? { type: "ALL" };
+    const body = {
+      scope: { type: "ALL" as const },
+      oasVersion: "3.0",
+      exportFormat: "JSON",
+      options: { addFoldersToTags: true },
+      ...exportOptions,
+    };
 
     const response = await fetch(url, {
       method: "POST",
@@ -119,6 +152,6 @@ export class ApifoxClient {
       throw new Error(`Apifox API 错误 (${response.status}): ${text}`);
     }
 
-    return (await response.json()) as ExportResult;
+    return (await response.json()) as OpenAPIDocument;
   }
 }

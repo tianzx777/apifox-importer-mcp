@@ -1,6 +1,6 @@
 {
   "name": "apifox-importer-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "MCP Server - 将 OpenAPI 数据导入到 Apifox，支持 AI 解析 PHP Controller 自动同步接口",
   "type": "module",
   "main": "dist/index.js",

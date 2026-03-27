@@ -169,12 +169,107 @@ function createMcpServer(): McpServer {
       try {
         const result = await client.exportOpenAPI(projectId);
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(result.data, null, 2) }],
+          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
         };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return {
           content: [{ type: "text" as const, text: `导出失败: ${message}` }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  // 工具 3: 列出项目下所有接口
+  server.tool(
+    "list_endpoints",
+    `列出 Apifox 项目中的所有接口清单。
+
+使用场景：查看项目中已有哪些接口，用于了解现有接口、避免重复导入、或查找特定接口。
+
+参数说明：
+- projectId: Apifox 项目 ID（可选）
+- tag: 按标签过滤（可选）
+- keyword: 按路径或描述关键词搜索（可选）`,
+    {
+      projectId: z.string().optional().describe("Apifox 项目 ID（可选）"),
+      tag: z.string().optional().describe("按标签过滤"),
+      keyword: z.string().optional().describe("按路径或描述关键词搜索"),
+    },
+    async (params, extra) => {
+      const client = getClient(extra.sessionId);
+      if (!client) {
+        return {
+          content: [{ type: "text" as const, text: "错误: 缺少 APIFOX_ACCESS_TOKEN" }],
+          isError: true,
+        };
+      }
+
+      const projectId = getProjectId(extra.sessionId, params.projectId);
+      if (!projectId) {
+        return {
+          content: [{ type: "text" as const, text: "错误: 缺少 projectId" }],
+          isError: true,
+        };
+      }
+
+      try {
+        const doc = await client.exportOpenAPI(projectId, {
+          scope: { type: "ALL" },
+          options: { addFoldersToTags: true },
+          oasVersion: "3.0",
+          exportFormat: "JSON",
+        });
+
+        const endpoints: Array<{ method: string; path: string; summary: string; tags: string[]; deprecated: boolean }> = [];
+
+        for (const [path, methods] of Object.entries(doc.paths || {})) {
+          for (const [method, detail] of Object.entries(methods)) {
+            if (["get", "post", "put", "delete", "patch", "head", "options"].includes(method)) {
+              endpoints.push({
+                method: method.toUpperCase(),
+                path,
+                summary: detail.summary || detail.description || "",
+                tags: detail.tags || [],
+                deprecated: detail.deprecated || false,
+              });
+            }
+          }
+        }
+
+        // 过滤
+        let filtered = endpoints;
+        if (params.tag) {
+          const tagLower = params.tag.toLowerCase();
+          filtered = filtered.filter(e => e.tags.some(t => t.toLowerCase().includes(tagLower)));
+        }
+        if (params.keyword) {
+          const kw = params.keyword.toLowerCase();
+          filtered = filtered.filter(e =>
+            e.path.toLowerCase().includes(kw) || e.summary.toLowerCase().includes(kw)
+          );
+        }
+
+        if (filtered.length === 0) {
+          return { content: [{ type: "text" as const, text: "未找到匹配的接口" }] };
+        }
+
+        // 格式化输出
+        const methodPad = 7;
+        let output = `找到 ${filtered.length} 个接口：\n\n`;
+        for (const ep of filtered) {
+          const m = `[${ep.method}]`.padEnd(methodPad + 2);
+          const tags = ep.tags.length > 0 ? `  [${ep.tags.join(", ")}]` : "";
+          const dep = ep.deprecated ? " ⚠️已废弃" : "";
+          output += `${m} ${ep.path.padEnd(40)} ${ep.summary}${tags}${dep}\n`;
+        }
+
+        return { content: [{ type: "text" as const, text: output }] };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          content: [{ type: "text" as const, text: `查询失败: ${message}` }],
           isError: true,
         };
       }
